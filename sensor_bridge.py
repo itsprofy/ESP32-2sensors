@@ -71,6 +71,20 @@ class SensorBridge:
             print(f"[Sensor Alert] {data['error']}")
             return
 
+        if "sensor1" in data or "sensor2" in data:
+            sensor1 = data.get("sensor1", {})
+            sensor2 = data.get("sensor2", {})
+
+            sensor1_filtered = sensor1.get("filtered")
+            sensor2_filtered = sensor2.get("filtered")
+
+            s1_txt = f"{sensor1_filtered:>6.1f}" if sensor1_filtered is not None else "   -- "
+            s2_txt = f"{sensor2_filtered:>6.1f}" if sensor2_filtered is not None else "   -- "
+            print(f"S1 Filtered: {s1_txt} cm   |   S2 Filtered: {s2_txt} cm")
+
+            self.forward_to_isaac(sensor1_filtered, sensor2_filtered)
+            return
+
         raw_val = data.get("raw")
         filtered_val = data.get("filtered")
 
@@ -79,15 +93,18 @@ class SensorBridge:
             print(f"Raw: {raw_val:>6.1f} cm   |   Filtered: {filtered_val:>6.1f} cm")
             
             # 2. Route to Simulation/Downstream
-            self.forward_to_isaac(filtered_val)
+            self.forward_to_isaac(filtered_val, None)
 
-    def forward_to_isaac(self, filtered_distance):
+    def forward_to_isaac(self, x_distance_cm, z_distance_cm):
         """
-        Sends the filtered distance directly to the Isaac Sim PC via a UDP socket.
+        Sends axis-ready distances directly to Isaac Sim via UDP as JSON.
         """
         try:
-            # Convert the distance into a string and send it over UDP
-            message = f"{filtered_distance}".encode('utf-8')
+            payload = {
+                "x_cm": x_distance_cm,
+                "z_cm": z_distance_cm,
+            }
+            message = json.dumps(payload).encode('utf-8')
             self.sock.sendto(message, (self.isaac_ip, self.isaac_port))
         except Exception as e:
             logging.error(f"Failed to send UDP data to Isaac Sim: {e}")

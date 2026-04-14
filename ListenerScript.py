@@ -1,17 +1,20 @@
 import socket
 import threading
+import json
 import omni.timeline
 import numpy as np
 from omni.isaac.core.prims import XFormPrim
 
 TARGET_OBJECT_PATH = "/World/Cube"
 
-# Global variable to store the incoming distance
-current_distance_cm = 0.0
+# Global variables to store incoming distances
+current_x_distance_cm = 0.0
+current_y_distance_cm = 0.0
 
 def udp_listener():
     """ Runs in the background and continuously catches incoming UDP packets """
-    global current_distance_cm
+    global current_x_distance_cm
+    global current_y_distance_cm
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind(("0.0.0.0", 5005)) # Listens everywhere on port 5005
     
@@ -19,8 +22,20 @@ def udp_listener():
     while True:
         try:
             data, addr = sock.recvfrom(1024)
-            # Decode the packet back into a float number
-            current_distance_cm = float(data.decode('utf-8'))
+            decoded = data.decode('utf-8')
+
+            try:
+                packet = json.loads(decoded)
+                x_cm = packet.get("x_cm")
+                z_cm = packet.get("z_cm")
+
+                if x_cm is not None:
+                    current_x_distance_cm = float(x_cm)
+                if z_cm is not None:
+                    current_y_distance_cm = float(z_cm)
+            except json.JSONDecodeError:
+                # Backward compatibility with old bridge payload (single float)
+                current_x_distance_cm = float(decoded)
         except Exception as e:
             pass
 
@@ -32,11 +47,13 @@ target_prim = XFormPrim(TARGET_OBJECT_PATH)
 
 def physics_step_callback(step_size):
     """ This function runs every single frame of the simulation """
-    global current_distance_cm
+    global current_x_distance_cm
+    global current_y_distance_cm
     
-    distance_in_meters = current_distance_cm / 100.0 
+    x_meters = current_x_distance_cm / 100.0
+    y_meters = current_y_distance_cm / 100.0
     
-    target_prim.set_world_pose(position=np.array([distance_in_meters, 0, 0]))
+    target_prim.set_world_pose(position=np.array([x_meters, y_meters, 0]))
 
 stream = omni.timeline.get_timeline_interface().get_timeline_event_stream()
 sub = stream.create_subscription_to_pop(physics_step_callback)
